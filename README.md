@@ -6,8 +6,11 @@ flag in per-directory `.htaccess`, so rules like
 This project swaps that for a plain internal rewrite to `proxy.php`, which forwards the
 request to your Node.js app (PM2) over cURL.
 
-```
-Browser ──HTTPS──> Apache/LiteSpeed (cPanel) ──rewrite──> proxy.php ──cURL──> Node.js (PM2) :3000
+```mermaid
+flowchart LR
+    B[Browser] -- HTTPS --> A["Apache / LiteSpeed<br/>(cPanel)"]
+    A -- internal rewrite --> P[proxy.php]
+    P -- cURL --> N["Node.js (PM2)<br/>127.0.0.1:3000"]
 ```
 
 ## Layout
@@ -70,9 +73,19 @@ PM2 app. Populate `routes` in `config.php`:
 
 Apache + PHP-FPM can't pass through `Upgrade: websocket`, so the proxy bridges it:
 
-```
-Browser ──EventSource GET /__wsproxy/connect──> ws.php ══ native WebSocket ══> Node.js
-        ──fetch POST     /__wsproxy/send─────> ws.php ─unix socket─┘
+```mermaid
+flowchart LR
+    B[Browser]
+    subgraph PHP [PHP workers]
+        C["ws.php<br/>connect worker"]
+        S["ws.php<br/>send request"]
+    end
+    N[Node.js]
+
+    B -- "EventSource GET /__wsproxy/connect" --> C
+    B -- "fetch POST /__wsproxy/send" --> S
+    S -. unix socket .-> C
+    C <== native WebSocket ==> N
 ```
 
 - The proxy injects `<script src="/__wsproxy/client.js">` at the top of `<head>` on every
@@ -112,7 +125,7 @@ Options in `config.php`: `websocket`, `ws_inject_client`, `ws_path`, `ws_ipc_dir
 ## Features
 
 - All HTTP methods, query strings, cookies, and the `Authorization` header (PHP-FPM included).
-- Streamed request bodies — large uploads aren't capped by `upload_max_filesize` when
+- Streamed request bodies – large uploads aren't capped by `upload_max_filesize` when
   `enable_post_data_reading = Off`. There's a multipart-rebuild fallback when that setting
   can't be changed.
 - Streamed responses: large downloads, SSE (`text/event-stream`), long-polling.

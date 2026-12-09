@@ -3,94 +3,220 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Socket.IO via PHP Proxy</title>
 <style>
+  /* ---- Tokens ---------------------------------------------------------- */
   :root {
-    --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #667085; --line: #e3e6ec;
-    --ok: #12805c; --ok-bg: #e6f5ee; --bad: #c0362c; --bad-bg: #fdecea; --warn: #a15c07; --warn-bg: #fdf3e2;
-    --accent: #2f5bea;
+    color-scheme: light dark;
+
+    /* 4px spacing scale — the only spacing values used below */
+    --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s6: 24px; --s8: 32px;
+    --radius: 6px;
+    --radius-sm: 4px;
+    --control: 32px;
+
+    --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+    --bg:          light-dark(#fafafa, #0c0c0e);
+    --surface:     light-dark(#ffffff, #141417);
+    --text:        light-dark(#18181b, #ececef);
+    --muted:       light-dark(#6b6b73, #9b9ba3);
+    --line:        light-dark(#e8e8eb, #24242a);   /* hairline dividers */
+    --line-strong: light-dark(#8e8e96, #6b6b75);   /* control borders, ≥ 3:1 */
+    --accent:      light-dark(#2952e3, #8aa4ff);
+    --on-accent:   light-dark(#ffffff, #0c0c0e);
+    --ok:          light-dark(#0f7b4f, #4fd18b);
+    --bad:         light-dark(#c2362b, #ff7a6e);
+    --warn:        light-dark(#945700, #f2b450);
+
+    accent-color: var(--accent);
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #12151b; --card: #1a1f27; --text: #e6e9ef; --muted: #98a2b3; --line: #2a313c;
-      --ok: #4cc38a; --ok-bg: #12301f; --bad: #f2786d; --bad-bg: #3a1917; --warn: #f0b35b; --warn-bg: #36270f;
-      --accent: #7b9bff;
-    }
+
+  /* ---- Base ------------------------------------------------------------ */
+  *, *::before, *::after { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 400 14px/20px var(--font);
+    -webkit-font-smoothing: antialiased;
   }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
-  h1 { font-size: 22px; margin: 0 0 4px; }
-  h2 { font-size: 16px; margin: 0 0 12px; }
-  p.sub { color: var(--muted); margin: 0 0 20px; }
-  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  main { max-width: 960px; margin: 0 auto; padding: var(--s8) var(--s4); }
+  h1, h2, p, ol, dl, dd { margin: 0; }
+  code { font: 12px/1 var(--mono); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ---- Header ---------------------------------------------------------- */
+  .top { display: grid; gap: var(--s1); margin-bottom: var(--s6); }
+  h1 { font-size: 20px; line-height: 28px; font-weight: 500; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); }
+
+  /* ---- Layout ---------------------------------------------------------- */
+  .grid { display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
   .wide { grid-column: 1 / -1; }
-  .status { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-  .stat small { display: block; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
-  .stat b { font-size: 16px; font-variant-numeric: tabular-nums; }
-  .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 13px; font-weight: 600; }
-  .ok { color: var(--ok); background: var(--ok-bg); }
-  .bad { color: var(--bad); background: var(--bad-bg); }
-  .warn { color: var(--warn); background: var(--warn-bg); }
-  .run { color: var(--muted); background: var(--line); }
-  button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
-  button:disabled { opacity: .5; cursor: default; }
-  button.ghost { background: transparent; color: var(--accent); }
-  input { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); min-width: 0; }
-  ol.tests { list-style: none; padding: 0; margin: 12px 0 0; }
-  ol.tests li { display: grid; grid-template-columns: 70px 1fr; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
-  ol.tests li .detail { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-  .summary { margin-left: 8px; }
-  .chat-list { height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 8px; font-size: 14px; }
-  .chat-list div { margin: 2px 0; overflow-wrap: anywhere; }
-  .chat-list b { color: var(--accent); }
-  form.row { display: flex; gap: 8px; }
-  form.row input:first-child { width: 110px; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: var(--s4);
+    min-width: 0;
+  }
+  .card-head {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3);
+    min-height: var(--control);
+    margin-bottom: var(--s3);
+  }
+  .card-head > * { white-space: nowrap; }
+  .card-head > :last-child { margin-left: auto; }
+  h2 {
+    font-size: 12px; line-height: 16px; font-weight: 500;
+    text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted);
+  }
+  .hint { color: var(--muted); font-size: 12px; }
+
+  /* ---- Status strip: hairline cells that survive any wrap -------------- */
+  .stats { padding: 0; overflow: hidden; }
+  .stats dl {
+    display: grid; margin: 0 -1px -1px 0;   /* outer edges get clipped by the card */
+    grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  }
+  .stat {
+    display: grid; gap: var(--s1); padding: var(--s3) var(--s4);
+    box-shadow: inset -1px -1px 0 var(--line);   /* right + bottom hairline per cell */
+  }
+  .stat dt { font-size: 12px; line-height: 16px; color: var(--muted); }
+  .stat dd { font: 13px/20px var(--mono); font-variant-numeric: tabular-nums; min-height: 20px; }
+
+  /* Status text with a dot — never color alone */
+  .state { display: inline-flex; align-items: center; gap: var(--s2); }
+  .state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .state.ok   { color: var(--ok); }
+  .state.bad  { color: var(--bad); }
+  .state.warn { color: var(--warn); }
+  .state.run  { color: var(--muted); }
+
+  /* ---- Controls -------------------------------------------------------- */
+  .btn {
+    height: var(--control); padding: 0 var(--s3);
+    font: 500 13px/1 var(--font);
+    border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+    background: transparent; color: var(--text); cursor: pointer;
+  }
+  .btn:hover { background: color-mix(in oklab, var(--text) 5%, transparent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .btn.primary:hover { background: color-mix(in oklab, var(--accent) 88%, var(--text)); }
+  .btn:disabled { opacity: 0.5; cursor: default; }
+  input {
+    height: var(--control); padding: 0 var(--s3); min-width: 0;
+    font: 400 13px/1 var(--font); color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+  }
+  input::placeholder { color: var(--muted); }
+
+  /* ---- Test list ------------------------------------------------------- */
+  .summary { font: 12px/16px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+  .summary b { font-weight: 500; }
+  .summary .ok { color: var(--ok); } .summary .bad { color: var(--bad); } .summary .warn { color: var(--warn); }
+  .tests { list-style: none; padding: 0; border-top: 1px solid var(--line); }
+  .tests li {
+    display: grid; grid-template-columns: 3ch 1fr auto; align-items: start; column-gap: var(--s3);
+    padding: var(--s3) 0; border-bottom: 1px solid var(--line);
+  }
+  .tests li:last-child { border-bottom: 0; padding-bottom: 0; }
+  .idx { font: 12px/20px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+  .name { min-width: 0; }
+  .detail { font: 12px/16px var(--mono); color: var(--muted); overflow-wrap: anywhere; margin-top: var(--s1); }
+  .detail:empty { display: none; }
+  .badge {
+    min-width: 6ch; padding: 0 var(--s2); text-align: center;
+    font: 500 11px/18px var(--mono); letter-spacing: 0.04em; text-transform: uppercase;
+    border: 1px solid currentColor; border-radius: var(--radius-sm);
+    color: var(--muted); margin-top: 1px;
+  }
+  .badge.ok   { color: var(--ok); }
+  .badge.bad  { color: var(--bad); }
+  .badge.warn { color: var(--warn); }
+  .badge.idle { border-color: var(--line); }
+
+  /* ---- Chat / info / log ---------------------------------------------- */
+  .chat-list, pre {
+    font: 12px/18px var(--mono);
+    border: 1px solid var(--line); border-radius: var(--radius-sm);
+    padding: var(--s2) var(--s3);
+    overflow-y: auto; overflow-wrap: anywhere;
+  }
+  .chat-list { height: 224px; margin-bottom: var(--s3); }
+  .chat-list:empty::before { content: "No messages yet."; color: var(--muted); }
+  .chat-list div + div { margin-top: var(--s1); }
+  .chat-list b { font-weight: 500; color: var(--accent); }
+  form.row { display: flex; gap: var(--s2); }
+  form.row input:first-child { width: 112px; flex: none; }
   form.row input:nth-child(2) { flex: 1; }
-  pre { margin: 0; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto; }
+  pre { margin: 0; white-space: pre-wrap; height: 224px; }
+  #log { height: 160px; color: var(--muted); }
+
+  @media (forced-colors: active) {
+    .state::before { background: CanvasText; }
+    .stat { outline: 1px solid CanvasText; outline-offset: -1px; }
+  }
 </style>
 </head>
 <body>
 <main>
-  <h1>Socket.IO via PHP Reverse Proxy</h1>
-  <p class="sub">Served by the Node.js app. When loaded through the proxy, WebSocket traffic goes over the <code>/__wsproxy</code> bridge.</p>
+  <header class="top">
+    <h1>Socket.IO via PHP Reverse Proxy</h1>
+    <p class="sub">Served by the Node.js app. Through the proxy, WebSocket traffic rides the <code>/__wsproxy</code> bridge.</p>
+  </header>
 
   <div class="grid">
-    <section class="card wide">
-      <div class="status">
-        <div class="stat"><small>Connection</small><b id="st-conn"><span class="pill run">connecting…</span></b></div>
-        <div class="stat"><small>Transport</small><b id="st-transport">–</b></div>
-        <div class="stat"><small>WebSocket shim</small><b id="st-shim">–</b></div>
-        <div class="stat"><small>Latency (ack)</small><b id="st-rtt">–</b></div>
-        <div class="stat"><small>Server clock (push)</small><b id="st-clock">–</b></div>
-      </div>
+    <section class="card stats wide" aria-label="Connection status">
+      <dl>
+        <div class="stat"><dt>Connection</dt><dd id="st-conn" aria-live="polite"><span class="state run">connecting…</span></dd></div>
+        <div class="stat"><dt>Transport</dt><dd id="st-transport">–</dd></div>
+        <div class="stat"><dt>WebSocket shim</dt><dd id="st-shim">–</dd></div>
+        <div class="stat"><dt>Latency (ack)</dt><dd id="st-rtt">–</dd></div>
+        <div class="stat"><dt>Server clock</dt><dd id="st-clock">–</dd></div>
+      </dl>
     </section>
 
-    <section class="card wide">
-      <h2>Test suite</h2>
-      <button id="run">Run all tests</button>
-      <span id="summary" class="summary"></span>
+    <section class="card wide" aria-labelledby="h-tests">
+      <div class="card-head">
+        <h2 id="h-tests">Test suite</h2>
+        <span id="summary" class="summary" role="status" aria-live="polite"></span>
+        <button id="run" class="btn primary" type="button">Run all tests</button>
+      </div>
       <ol class="tests" id="tests"></ol>
     </section>
 
-    <section class="card">
-      <h2>Chat (open in multiple tabs)</h2>
-      <div class="chat-list" id="chat"></div>
+    <section class="card" aria-labelledby="h-chat">
+      <div class="card-head">
+        <h2 id="h-chat">Chat</h2>
+        <span class="hint">open in multiple tabs</span>
+      </div>
+      <div class="chat-list" id="chat" role="log" aria-live="polite"></div>
       <form class="row" id="chat-form">
-        <input id="chat-name" placeholder="Name" maxlength="32">
-        <input id="chat-text" placeholder="Type a message…" maxlength="2000" autocomplete="off">
-        <button>Send</button>
+        <input id="chat-name" placeholder="Name" maxlength="32" aria-label="Name">
+        <input id="chat-text" placeholder="Type a message…" maxlength="2000" autocomplete="off" aria-label="Message">
+        <button class="btn">Send</button>
       </form>
     </section>
 
-    <section class="card">
-      <h2>What the server sees <button class="ghost" id="whoami" type="button">Refresh</button></h2>
+    <section class="card" aria-labelledby="h-info">
+      <div class="card-head">
+        <h2 id="h-info">What the server sees</h2>
+        <button class="btn" id="whoami" type="button">Refresh</button>
+      </div>
       <pre id="info">–</pre>
     </section>
 
-    <section class="card wide">
-      <h2>Log</h2>
+    <section class="card wide" aria-labelledby="h-log">
+      <div class="card-head">
+        <h2 id="h-log">Log</h2>
+        <button class="btn" id="clear-log" type="button">Clear</button>
+      </div>
       <pre id="log"></pre>
     </section>
   </div>
@@ -107,16 +233,18 @@
   document.cookie = 'demo_cookie=hello-proxy; path=/; SameSite=Lax';
 
   var $ = function (id) { return document.getElementById(id); };
-  var pill = function (cls, text) { return '<span class="pill ' + cls + '">' + text + '</span>'; };
   var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
+  var state = function (cls, text) { return '<span class="state ' + cls + '">' + esc(text) + '</span>'; };
+  var pad = function (n) { return (n < 10 ? '0' : '') + n; };
 
   function log(msg) {
     var el = $('log');
     el.textContent += new Date().toLocaleTimeString() + '  ' + msg + '\n';
     el.scrollTop = el.scrollHeight;
   }
+  $('clear-log').addEventListener('click', function () { $('log').textContent = ''; });
 
-  $('st-shim').innerHTML = SHIM ? pill('ok', 'active') : pill('warn', 'inactive');
+  $('st-shim').innerHTML = SHIM ? state('ok', 'active') : state('warn', 'inactive');
   log('Socket.IO path: ' + SIO_PATH + ', WebSocket shim: ' + (SHIM ? 'active' : 'inactive (hitting Node directly?)'));
 
   /* ---------------- Main connection: status, clock, chat ---------------- */
@@ -126,20 +254,20 @@
   function showTransport() { $('st-transport').textContent = main.io.engine ? main.io.engine.transport.name : '–'; }
 
   main.on('connect', function () {
-    $('st-conn').innerHTML = pill('ok', 'connected');
+    $('st-conn').innerHTML = state('ok', 'connected');
     showTransport();
     log('connected, id=' + main.id + ', transport=' + main.io.engine.transport.name);
     main.io.engine.once('upgrade', function (t) { showTransport(); log('transport upgraded -> ' + t.name); });
     main.emit('join', ROOM);
     loadWhoami();
   });
-  main.on('disconnect', function (reason) { $('st-conn').innerHTML = pill('bad', 'disconnected'); log('disconnected: ' + reason); });
-  main.on('connect_error', function (err) { $('st-conn').innerHTML = pill('bad', 'failed'); log('connect_error: ' + err.message); });
+  main.on('disconnect', function (reason) { $('st-conn').innerHTML = state('bad', 'disconnected'); log('disconnected: ' + reason); });
+  main.on('connect_error', function (err) { $('st-conn').innerHTML = state('bad', 'failed'); log('connect_error: ' + err.message); });
   main.on('clock', function (t) { $('st-clock').textContent = new Date(t).toLocaleTimeString(); });
   main.on('chat', function (m) {
     var box = $('chat');
     var div = document.createElement('div');
-    div.innerHTML = '<b>' + esc(m.name) + '</b>: ' + esc(m.text);
+    div.innerHTML = '<b>' + esc(m.name) + '</b> ' + esc(m.text);
     box.appendChild(div);
     box.scrollTop = box.scrollHeight;
   });
@@ -297,33 +425,47 @@
     }],
   ];
 
+  // Render every test up front so the card has its final shape before a run.
+  var rows = tests.map(function (t, i) {
+    var li = document.createElement('li');
+    li.innerHTML = '<span class="idx">' + pad(i + 1) + '</span>'
+      + '<div class="name">' + esc(t[0]) + '<div class="detail"></div></div>'
+      + '<span class="badge idle">idle</span>';
+    $('tests').appendChild(li);
+    return { badge: li.querySelector('.badge'), detail: li.querySelector('.detail') };
+  });
+  $('summary').textContent = tests.length + ' tests';
+
+  function setRow(row, cls, label, detail) {
+    row.badge.className = 'badge ' + cls;
+    row.badge.textContent = label;
+    row.detail.textContent = detail || '';
+  }
+
   async function runAll() {
     var btn = $('run');
     btn.disabled = true;
-    var list = $('tests');
-    list.innerHTML = '';
     var pass = 0, fail = 0, warn = 0;
-    $('summary').textContent = 'running…';
+    rows.forEach(function (r) { setRow(r, 'idle', 'idle', ''); });
 
     for (var i = 0; i < tests.length; i++) {
-      var li = document.createElement('li');
-      li.innerHTML = '<span>' + pill('run', '…') + '</span><div>' + esc(tests[i][0]) + '<div class="detail"></div></div>';
-      list.appendChild(li);
-      var status = li.firstChild, detail = li.querySelector('.detail');
+      var row = rows[i];
+      $('summary').textContent = 'running ' + (i + 1) + '/' + tests.length;
+      setRow(row, 'run', 'run', '');
       try {
         var res = await tests[i][1]();
-        if (res && res.warn) { warn++; status.innerHTML = pill('warn', 'WARN'); detail.textContent = res.warn; }
-        else { pass++; status.innerHTML = pill('ok', 'PASS'); detail.textContent = res || ''; }
+        if (res && res.warn) { warn++; setRow(row, 'warn', 'warn', res.warn); }
+        else { pass++; setRow(row, 'ok', 'pass', res); }
       } catch (err) {
         fail++;
-        status.innerHTML = pill('bad', 'FAIL');
-        detail.textContent = err && err.message ? err.message : String(err);
+        setRow(row, 'bad', 'fail', err && err.message ? err.message : String(err));
       }
-      log('[test] ' + tests[i][0] + ' -> ' + status.textContent + ' ' + detail.textContent);
+      log('[test] ' + tests[i][0] + ' -> ' + row.badge.textContent + ' ' + row.detail.textContent);
     }
 
-    $('summary').innerHTML = pill(fail ? 'bad' : 'ok', pass + ' passed') + ' ' +
-      (fail ? pill('bad', fail + ' failed') + ' ' : '') + (warn ? pill('warn', warn + ' warning' + (warn > 1 ? 's' : '')) : '');
+    $('summary').innerHTML = '<b class="ok">' + pass + ' passed</b>'
+      + (fail ? ' · <b class="bad">' + fail + ' failed</b>' : '')
+      + (warn ? ' · <b class="warn">' + warn + ' warning' + (warn > 1 ? 's' : '') + '</b>' : '');
     btn.disabled = false;
   }
   $('run').addEventListener('click', runAll);

@@ -1,7 +1,7 @@
 # Socket.IO test app for the PHP Reverse Proxy
 
 A small Node.js app (Socket.IO 4) with an automated test page. Use it to verify the proxy
-— HTTP, long-polling, and the WebSocket bridge — on your host before deploying the real app.
+– HTTP, long-polling, and the WebSocket bridge — on your host before deploying the real app.
 
 ```
 example/
@@ -76,6 +76,6 @@ If you open the page against Node directly (bypassing the proxy), the shim shows
 
 - Use PM2 `fork` mode with a single instance. Socket.IO in cluster mode needs sticky sessions.
 - When the proxy is mounted in a subdirectory (e.g. `public_html/app/`), open it with the
-  trailing slash (`/app/`); the page uses a relative `socket.io/` path and adapts automatically.
+  trailing slash (`/app/`), the page uses a relative `socket.io/` path and adapts automatically.
 - `/health` returns a small JSON status for quick checks:
   `curl https://your-domain/health`.

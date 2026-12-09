@@ -1,7 +1,7 @@
 # Socket.IO test app for the PHP Reverse Proxy
 
 A small Node.js app (Socket.IO 4) with an automated test page. Use it to verify the proxy
-– HTTP, long-polling, and the WebSocket bridge — on your host before deploying the real app.
+– HTTP, long-polling, and the WebSocket bridge – on your host before deploying the real app.
 
 ```
 example/

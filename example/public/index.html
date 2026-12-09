@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Socket.IO via PHP Proxy</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #667085; --line: #e3e6ec;
+    --ok: #12805c; --ok-bg: #e6f5ee; --bad: #c0362c; --bad-bg: #fdecea; --warn: #a15c07; --warn-bg: #fdf3e2;
+    --accent: #2f5bea;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151b; --card: #1a1f27; --text: #e6e9ef; --muted: #98a2b3; --line: #2a313c;
+      --ok: #4cc38a; --ok-bg: #12301f; --bad: #f2786d; --bad-bg: #3a1917; --warn: #f0b35b; --warn-bg: #36270f;
+      --accent: #7b9bff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 0 0 12px; }
+  p.sub { color: var(--muted); margin: 0 0 20px; }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .wide { grid-column: 1 / -1; }
+  .status { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .stat small { display: block; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .stat b { font-size: 16px; font-variant-numeric: tabular-nums; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 13px; font-weight: 600; }
+  .ok { color: var(--ok); background: var(--ok-bg); }
+  .bad { color: var(--bad); background: var(--bad-bg); }
+  .warn { color: var(--warn); background: var(--warn-bg); }
+  .run { color: var(--muted); background: var(--line); }
+  button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.ghost { background: transparent; color: var(--accent); }
+  input { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); min-width: 0; }
+  ol.tests { list-style: none; padding: 0; margin: 12px 0 0; }
+  ol.tests li { display: grid; grid-template-columns: 70px 1fr; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+  ol.tests li .detail { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .summary { margin-left: 8px; }
+  .chat-list { height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 8px; font-size: 14px; }
+  .chat-list div { margin: 2px 0; overflow-wrap: anywhere; }
+  .chat-list b { color: var(--accent); }
+  form.row { display: flex; gap: 8px; }
+  form.row input:first-child { width: 110px; }
+  form.row input:nth-child(2) { flex: 1; }
+  pre { margin: 0; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Socket.IO via PHP Reverse Proxy</h1>
+  <p class="sub">Served by the Node.js app. When loaded through the proxy, WebSocket traffic goes over the <code>/__wsproxy</code> bridge.</p>
+
+  <div class="grid">
+    <section class="card wide">
+      <div class="status">
+        <div class="stat"><small>Connection</small><b id="st-conn"><span class="pill run">connecting…</span></b></div>
+        <div class="stat"><small>Transport</small><b id="st-transport">–</b></div>
+        <div class="stat"><small>WebSocket shim</small><b id="st-shim">–</b></div>
+        <div class="stat"><small>Latency (ack)</small><b id="st-rtt">–</b></div>
+        <div class="stat"><small>Server clock (push)</small><b id="st-clock">–</b></div>
+      </div>
+    </section>
+
+    <section class="card wide">
+      <h2>Test suite</h2>
+      <button id="run">Run all tests</button>
+      <span id="summary" class="summary"></span>
+      <ol class="tests" id="tests"></ol>
+    </section>
+
+    <section class="card">
+      <h2>Chat (open in multiple tabs)</h2>
+      <div class="chat-list" id="chat"></div>
+      <form class="row" id="chat-form">
+        <input id="chat-name" placeholder="Name" maxlength="32">
+        <input id="chat-text" placeholder="Type a message…" maxlength="2000" autocomplete="off">
+        <button>Send</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>What the server sees <button class="ghost" id="whoami" type="button">Refresh</button></h2>
+      <pre id="info">–</pre>
+    </section>
+
+    <section class="card wide">
+      <h2>Log</h2>
+      <pre id="log"></pre>
+    </section>
+  </div>
+</main>
+
+<!-- Relative on purpose so it keeps working when the proxy is mounted in a subdirectory (e.g. /app/). -->
+<script src="socket.io/socket.io.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var SIO_PATH = new URL('socket.io', location.href).pathname;   // "/socket.io" or "/app/socket.io"
+  var SHIM = !!(window.WebSocket && window.WebSocket.__phpProxyShim);
+  document.cookie = 'demo_cookie=hello-proxy; path=/; SameSite=Lax';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var pill = function (cls, text) { return '<span class="pill ' + cls + '">' + text + '</span>'; };
+  var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); };
+
+  function log(msg) {
+    var el = $('log');
+    el.textContent += new Date().toLocaleTimeString() + '  ' + msg + '\n';
+    el.scrollTop = el.scrollHeight;
+  }
+
+  $('st-shim').innerHTML = SHIM ? pill('ok', 'active') : pill('warn', 'inactive');
+  log('Socket.IO path: ' + SIO_PATH + ', WebSocket shim: ' + (SHIM ? 'active' : 'inactive (hitting Node directly?)'));
+
+  /* ---------------- Main connection: status, clock, chat ---------------- */
+  var main = io({ path: SIO_PATH });
+  var ROOM = 'lobby';
+
+  function showTransport() { $('st-transport').textContent = main.io.engine ? main.io.engine.transport.name : '–'; }
+
+  main.on('connect', function () {
+    $('st-conn').innerHTML = pill('ok', 'connected');
+    showTransport();
+    log('connected, id=' + main.id + ', transport=' + main.io.engine.transport.name);
+    main.io.engine.once('upgrade', function (t) { showTransport(); log('transport upgraded -> ' + t.name); });
+    main.emit('join', ROOM);
+    loadWhoami();
+  });
+  main.on('disconnect', function (reason) { $('st-conn').innerHTML = pill('bad', 'disconnected'); log('disconnected: ' + reason); });
+  main.on('connect_error', function (err) { $('st-conn').innerHTML = pill('bad', 'failed'); log('connect_error: ' + err.message); });
+  main.on('clock', function (t) { $('st-clock').textContent = new Date(t).toLocaleTimeString(); });
+  main.on('chat', function (m) {
+    var box = $('chat');
+    var div = document.createElement('div');
+    div.innerHTML = '<b>' + esc(m.name) + '</b>: ' + esc(m.text);
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+  });
+
+  setInterval(function () {
+    if (!main.connected) return;
+    var t0 = performance.now();
+    main.timeout(5000).emit('echo', 'ping', function (err) {
+      $('st-rtt').textContent = err ? 'timeout' : Math.round(performance.now() - t0) + ' ms';
+    });
+  }, 2000);
+
+  $('chat-name').value = 'guest-' + Math.floor(Math.random() * 1000);
+  $('chat-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var text = $('chat-text').value.trim();
+    if (!text) return;
+    main.emit('chat', { room: ROOM, name: $('chat-name').value, text: text });
+    $('chat-text').value = '';
+  });
+
+  function loadWhoami() {
+    main.timeout(5000).emit('whoami', function (err, info) {
+      $('info').textContent = err ? 'timeout' : JSON.stringify(info, null, 2);
+    });
+  }
+  $('whoami').addEventListener('click', loadWhoami);
+
+  /* ---------------- Test suite ---------------- */
+  function connect(opts) {
+    return io(Object.assign({ path: SIO_PATH, forceNew: true, reconnection: false, timeout: 10000 }, opts || {}));
+  }
+  function once(emitter, ev, ms) {
+    return new Promise(function (resolve, reject) {
+      var t = setTimeout(function () { reject(new Error('timed out waiting for "' + ev + '"')); }, ms || 10000);
+      emitter.once(ev, function (a) { clearTimeout(t); resolve(a); });
+    });
+  }
+  function connected(sock) {
+    return new Promise(function (resolve, reject) {
+      sock.once('connect', function () { resolve(sock); });
+      sock.once('connect_error', function (e) { reject(new Error('connect_error: ' + e.message)); });
+    });
+  }
+  // Tests 4+ force the WebSocket transport so the bridge actually gets exercised.
+  function wsSocket() { return connected(connect({ transports: ['websocket'] })); }
+
+  var tests = [
+    ['Default connection (polling → WebSocket upgrade)', async function () {
+      var s = await connected(connect());
+      try {
+        if (s.io.engine.transport.name !== 'websocket') await once(s.io.engine, 'upgrade', 8000);
+        return 'final transport: ' + s.io.engine.transport.name;
+      } finally { s.disconnect(); }
+    }],
+    ['WebSocket-only transport', async function () {
+      var s = await wsSocket();
+      s.disconnect();
+      return 'transport: ' + s.io.engine.transport.name;
+    }],
+    ['Polling-only transport', async function () {
+      var s = await connected(connect({ transports: ['polling'] }));
+      s.disconnect();
+      return 'transport: ' + s.io.engine.transport.name;
+    }],
+    ['Text echo + acknowledgement', async function () {
+      var s = await wsSocket();
+      try {
+        var msg = { text: 'Hello "world"\nsecond line ✓ 日本語 🚀', num: 42, list: [1, 2, 3] };
+        var back = await s.timeout(8000).emitWithAck('echo', msg);
+        if (JSON.stringify(back) !== JSON.stringify(msg)) throw new Error('payload mismatch: ' + JSON.stringify(back));
+        return 'object round-tripped intact';
+      } finally { s.disconnect(); }
+    }],
+    ['Binary payload (Uint8Array → ArrayBuffer)', async function () {
+      var s = await wsSocket();
+      try {
+        var bytes = new Uint8Array(1024);
+        for (var i = 0; i < bytes.length; i++) bytes[i] = i % 256;
+        var back = new Uint8Array(await s.timeout(8000).emitWithAck('echo', bytes));
+        if (back.length !== bytes.length || back.some(function (b, i) { return b !== bytes[i]; })) throw new Error('byte mismatch');
+        return back.length + ' bytes match';
+      } finally { s.disconnect(); }
+    }],
+    ['Large message (1 MB)', async function () {
+      var s = await wsSocket();
+      try {
+        var big = 'x'.repeat(1024 * 1024);
+        var t0 = performance.now();
+        var back = await s.timeout(20000).emitWithAck('echo', big);
+        if (back !== big) throw new Error('got back ' + back.length + ' chars');
+        return '1 MB round trip in ' + Math.round(performance.now() - t0) + ' ms';
+      } finally { s.disconnect(); }
+    }],
+    ['Server push (5 events)', async function () {
+      var s = await wsSocket();
+      try {
+        var got = [];
+        var done = new Promise(function (resolve) { s.on('tick', function (n) { got.push(n); if (got.length === 5) resolve(); }); });
+        s.emit('ticks', 5);
+        await Promise.race([done, new Promise(function (_, r) { setTimeout(function () { r(new Error('only ' + got.length + ' events')); }, 5000); })]);
+        if (got.join(',') !== '1,2,3,4,5') throw new Error('order: ' + got.join(','));
+        return 'received: ' + got.join(', ');
+      } finally { s.disconnect(); }
+    }],
+    ['Ordering of 100 back-to-back messages', async function () {
+      var s = await wsSocket();
+      try {
+        var got = [];
+        var done = new Promise(function (resolve) { s.on('seq', function (n) { got.push(n); if (got.length === 100) resolve(); }); });
+        var t0 = performance.now();
+        for (var i = 0; i < 100; i++) s.emit('seq', i);
+        await Promise.race([done, new Promise(function (_, r) { setTimeout(function () { r(new Error('only ' + got.length + '/100')); }, 15000); })]);
+        for (var j = 0; j < 100; j++) if (got[j] !== j) throw new Error('slot ' + j + ' holds ' + got[j]);
+        return '100 messages in order in ' + Math.round(performance.now() - t0) + ' ms';
+      } finally { s.disconnect(); }
+    }],
+    ['Broadcast between two connections (room)', async function () {
+      var a = await wsSocket(), b = await wsSocket();
+      try {
+        var room = 'test-' + Math.random().toString(36).slice(2);
+        await a.timeout(5000).emitWithAck('join', room);
+        await b.timeout(5000).emitWithAck('join', room);
+        var got = once(b, 'chat', 5000);
+        a.emit('chat', { room: room, name: 'A', text: 'hi B' });
+        var m = await got;
+        if (m.text !== 'hi B') throw new Error('payload: ' + m.text);
+        return 'B received A\'s message';
+      } finally { a.disconnect(); b.disconnect(); }
+    }],
+    ['Average latency (20 acks)', async function () {
+      var s = await wsSocket();
+      try {
+        var total = 0;
+        for (var i = 0; i < 20; i++) {
+          var t0 = performance.now();
+          await s.timeout(5000).emitWithAck('echo', i);
+          total += performance.now() - t0;
+        }
+        return 'avg ' + Math.round(total / 20) + ' ms per ack';
+      } finally { s.disconnect(); }
+    }],
+    ['Proxy headers reach Node', async function () {
+      var s = await wsSocket();
+      try {
+        var info = await s.timeout(5000).emitWithAck('whoami');
+        var h = info.headers;
+        var miss = [];
+        if (!h['x-forwarded-for']) miss.push('X-Forwarded-For');
+        if (!h['x-forwarded-proto']) miss.push('X-Forwarded-Proto');
+        if (!(h.cookie || '').includes('demo_cookie=')) miss.push('Cookie');
+        if (miss.length) return { warn: 'missing: ' + miss.join(', ') + ' (expected when hitting Node directly, bypassing the proxy)' };
+        return 'IP ' + h['x-forwarded-for'] + ', proto ' + h['x-forwarded-proto'] + ', cookie forwarded';
+      } finally { s.disconnect(); }
+    }],
+  ];
+
+  async function runAll() {
+    var btn = $('run');
+    btn.disabled = true;
+    var list = $('tests');
+    list.innerHTML = '';
+    var pass = 0, fail = 0, warn = 0;
+    $('summary').textContent = 'running…';
+
+    for (var i = 0; i < tests.length; i++) {
+      var li = document.createElement('li');
+      li.innerHTML = '<span>' + pill('run', '…') + '</span><div>' + esc(tests[i][0]) + '<div class="detail"></div></div>';
+      list.appendChild(li);
+      var status = li.firstChild, detail = li.querySelector('.detail');
+      try {
+        var res = await tests[i][1]();
+        if (res && res.warn) { warn++; status.innerHTML = pill('warn', 'WARN'); detail.textContent = res.warn; }
+        else { pass++; status.innerHTML = pill('ok', 'PASS'); detail.textContent = res || ''; }
+      } catch (err) {
+        fail++;
+        status.innerHTML = pill('bad', 'FAIL');
+        detail.textContent = err && err.message ? err.message : String(err);
+      }
+      log('[test] ' + tests[i][0] + ' -> ' + status.textContent + ' ' + detail.textContent);
+    }
+
+    $('summary').innerHTML = pill(fail ? 'bad' : 'ok', pass + ' passed') + ' ' +
+      (fail ? pill('bad', fail + ' failed') + ' ' : '') + (warn ? pill('warn', warn + ' warning' + (warn > 1 ? 's' : '')) : '');
+    btn.disabled = false;
+  }
+  $('run').addEventListener('click', runAll);
+  if (/[?&]autorun\b/.test(location.search)) main.once('connect', runAll);
+})();
+</script>
+</body>
+</html>

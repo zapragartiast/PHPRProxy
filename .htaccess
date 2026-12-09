@@ -1,0 +1,60 @@
+# =====================================================================
+#  PHP Reverse Proxy -> Node.js (PM2)
+#  No mod_proxy [P] flag — just an internal rewrite to proxy.php.
+# =====================================================================
+
+DirectoryIndex proxy.php
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # PHP-FPM/CGI drops the Authorization header; smuggle it through the env.
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+    # Leave AutoSSL / Let's Encrypt domain validation to Apache.
+    RewriteRule ^\.well-known/(acme-challenge|pki-validation)/ - [L]
+
+    # Prevent rewrite loops.
+    RewriteRule ^proxy\.php$ - [L]
+
+    # (Optional) Let Apache serve files that physically exist in this directory
+    # (faster for static assets). Uncomment to enable.
+    # RewriteCond %{REQUEST_FILENAME} -f
+    # RewriteRule ^ - [L]
+
+    # Everything else -> proxy.php
+    RewriteRule ^ proxy.php [L]
+</IfModule>
+
+# The WebSocket bridge rides on SSE: don't let mod_deflate hold events back.
+# (Keep in sync with 'ws_path' in config.php.)
+<IfModule mod_setenvif.c>
+    SetEnvIf Request_URI "/__wsproxy/" no-gzip=1
+</IfModule>
+
+# (Optional) If plain SSE events from your app are delayed, disable mod_deflate
+# for this directory entirely and let Node handle compression instead.
+# <IfModule mod_env.c>
+#     SetEnv no-gzip 1
+# </IfModule>
+
+# Deny direct access to the config file.
+<Files "config.php">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+</Files>
+
+# For mod_php setups only (not PHP-FPM / LSAPI).
+# Under PHP-FPM these settings come from .user.ini instead.
+<IfModule mod_php.c>
+    php_flag enable_post_data_reading Off
+    php_flag output_buffering Off
+    php_flag zlib.output_compression Off
+</IfModule>
+<IfModule mod_php7.c>
+    php_flag enable_post_data_reading Off
+    php_flag output_buffering Off
+    php_flag zlib.output_compression Off
+</IfModule>

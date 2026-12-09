@@ -1,0 +1,45 @@
+# ---------------------------------------------------------------------
+# PHP Reverse Proxy
+# NOTE: .htaccess and .user.ini are part of the deployable payload —
+# never add them (or a blanket ".*" rule) here.
+# ---------------------------------------------------------------------
+
+# Node (example/ app)
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.npm/
+
+# PM2 runtime artifacts, if PM2_HOME ever points inside the repo
+.pm2/
+
+# PHP / cPanel: PHP writes an "error_log" file next to the script that raised it
+error_log
+*.log
+
+# WebSocket bridge IPC sockets, in case ws_ipc_dir is pointed inside the repo
+*.sock
+*.s
+
+# Local secrets / per-machine overrides
+.env
+.env.*
+!.env.example
+config.local.php
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# Editors / IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS cruft
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini
